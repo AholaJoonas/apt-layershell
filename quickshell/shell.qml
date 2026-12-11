@@ -1,7 +1,8 @@
 //@ pragma ShellId apt-layer
 //@ pragma AppId apt-layer
 // apt-layer: a transparent wlr-layer-shell surface (layer "overlay") on one output, showing
-// Awakened PoE Trade's UI (with the adapter in ./adapter) or the dev test page in a WebEngineView.
+// Awakened PoE Trade's or Exiled Exchange 2's UI (with the adapter in ./adapter; EE2 is an APT fork with the
+// same UI and protocol) or the dev test page in a WebEngineView.
 //
 // Started by bin/apt-layer (never plain `qs -p`: Quickshell passes argc=0 and QtWebEngine aborts
 // without a program name — bin/apt-layer preloads lib/libqs-webengine-shim.so, which fixes that).
@@ -12,6 +13,8 @@
 //         APT_LAYER_URL     page (default: dev/test-page)
 //         APT_LAYER_ADAPTER=1 — inject the APT adapter and quit when APT exits
 //         APT_LAYER_KEYBOARD = exclusive (default) | ondemand — keyboard mode while focused
+//         APT_LAYER_TOOL = apt (default) | ee2, APT_LAYER_TOOL_PROC = the tool's process name,
+//         APT_LAYER_GAME_TITLE = the game's window title ("Path of Exile" / "Path of Exile 2")
 //
 // Modes:
 //   idle    — no input region (fully click-through), keyboard None.
@@ -40,6 +43,10 @@ ShellRoot {
     // OUTPUT=auto: follow the monitor PoE's window is on (checked every 3 s, e.g. when PoE starts).
     property bool outputAuto: Quickshell.env("APT_LAYER_OUTPUT_AUTO") === "1"
     readonly property bool adapter: Quickshell.env("APT_LAYER_ADAPTER") === "1"
+    // The trade tool: Awakened PoE Trade (apt, Path of Exile) or Exiled Exchange 2 (ee2, Path of Exile 2).
+    readonly property string tool: Quickshell.env("APT_LAYER_TOOL") || "apt"
+    readonly property string toolProc: Quickshell.env("APT_LAYER_TOOL_PROC") || "awakened-poe-tr"
+    readonly property string gameTitle: Quickshell.env("APT_LAYER_GAME_TITLE") || "Path of Exile"
     readonly property string pageUrl: Quickshell.env("APT_LAYER_URL")
         || "file://" + Quickshell.shellPath("../dev/test-page/index.html")
     property bool onDemandKeyboard: (Quickshell.env("APT_LAYER_KEYBOARD") || "") === "ondemand"
@@ -215,7 +222,7 @@ ShellRoot {
 
     Process {
         id: poeOutput
-        command: ["python3", Quickshell.shellPath("../lib/niri-query.py"), "poe-output"]
+        command: ["python3", Quickshell.shellPath("../lib/niri-query.py"), "poe-output", root.gameTitle]
         stdout: StdioCollector {
             onStreamFinished: {
                 const name = text.trim();
@@ -237,9 +244,10 @@ ShellRoot {
     // Quit with APT (adapter mode): the xdg-open shim starts a fresh overlay with the new port next time.
     Process {
         id: aptAlive
-        // APT's process name: its binary "awakened-poe-trade" cut to 15 characters. Same however APT was
-        // installed (the AppImage's /tmp/.mount_XXXXXX name follows the file name, which managers rename).
-        command: ["pgrep", "-x", "awakened-poe-tr"]
+        // The tool's process name: its binary ("awakened-poe-trade", "exiled-exchange-2") cut to 15
+        // characters. Same however it was installed (the AppImage's /tmp/.mount_XXXXXX name follows the file
+        // name, which managers rename).
+        command: ["pgrep", "-x", root.toolProc]
         property int misses: 0
         onExited: (code, status) => {
             misses = code === 0 ? 0 : misses + 1;
@@ -363,6 +371,7 @@ ShellRoot {
         }
         function setKeyboard(kb: string): void { root.onDemandKeyboard = kb === "ondemand"; }
         function setOutputAuto(on: bool): void { root.outputAuto = on; }
+        function tool(): string { return root.tool; }
         function statusJson(): string {
             return JSON.stringify({
                 mode: root.mode,
@@ -371,6 +380,7 @@ ShellRoot {
                 outputAuto: root.outputAuto,
                 keyboard: root.onDemandKeyboard ? "ondemand" : "exclusive",
                 adapter: root.adapter,
+                tool: root.tool,
                 url: root.currentUrl,
                 pageLoaded: root.pageOk,
                 connected: root.wsConnected,

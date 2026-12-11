@@ -19,8 +19,22 @@ conf() {
     printf '%s' "${_v:-$2}"
 }
 
+# The trade tool in use: Awakened PoE Trade (Path of Exile 1) or Exiled Exchange 2 (Path of Exile 2), from
+# the TOOL setting (lib/ctl.py resolve_tool). Sets TOOL (apt|ee2), TOOL_NAME, TOOL_SHORT, TOOL_PROC (process
+# name), TOOL_SETTING (config key of its executable), GAME_TITLE (the game's window title), STEAM_APPID, and
+# exports APT_LAYER_TOOL=$TOOL so everything started from here (the tool, its xdg-open shim, the overlay)
+# stays on the same tool even with TOOL=auto.
+load_tool() {
+    [ -n "${TOOL_PROC:-}" ] && return 0
+    TOOL=apt TOOL_NAME="Awakened PoE Trade" TOOL_SHORT=APT TOOL_PROC=awakened-poe-tr TOOL_SETTING=APPIMAGE
+    GAME_TITLE="Path of Exile" STEAM_APPID=238960
+    _env=$(python3 "$TREE/lib/ctl.py" tool-env 2>/dev/null) && eval "$_env"
+    APT_LAYER_TOOL=$TOOL
+    export APT_LAYER_TOOL
+}
+
 # niri lookups (lib/niri-query.py; prints nothing without niri).
-poe_output()     { python3 "$TREE/lib/niri-query.py" poe-output 2>/dev/null || true; }
+poe_output()     { load_tool; python3 "$TREE/lib/niri-query.py" poe-output "$GAME_TITLE" 2>/dev/null || true; }
 focused_output() { python3 "$TREE/lib/niri-query.py" focused-output 2>/dev/null || true; }
 output_geometry() { python3 "$TREE/lib/niri-query.py" geometry "$1" 2>/dev/null || true; }
 
@@ -34,16 +48,13 @@ resolve_output() {
     printf '%s' "$_o"
 }
 
-# APT's UI URL from its listening socket (random port per run).
-apt_url() {
-    _p=$(ss -ltnpH 2>/dev/null | grep -i 'awakened' | grep -oE ':[0-9]+ ' | head -n1 | tr -d ': ')
-    [ -n "$_p" ] && printf 'http://localhost:%s/index.html' "$_p"
-}
+# The trade tool's UI URL from its listening socket (random port per run).
+apt_url() { python3 "$TREE/lib/ctl.py" url 2>/dev/null; }
 
-# APT executable to start (lib/ctl.py find-apt: setting, AppImage managers' menu entries and folders, PATH).
+# The trade tool's executable (lib/ctl.py find-apt: setting, AppImage managers' menu entries and folders, PATH).
 find_apt() { python3 "$TREE/lib/ctl.py" find-apt 2>/dev/null || true; }
 
-# none | ok (APT runs with --no-overlay) | wrong (started by something else, e.g. an AppImage manager's entry)
+# none | ok (the tool runs with --no-overlay) | wrong (started by something else, e.g. an AppImage manager's entry)
 apt_state() { python3 "$TREE/lib/ctl.py" apt-state 2>/dev/null || echo none; }
 
 overlay_running() { qs -p "$QS_CFG" ipc call overlay status >/dev/null 2>&1; }
@@ -85,7 +96,7 @@ spawn_detached() {
         systemctl --user show-environment >/dev/null 2>&1; then
         _envs=""
         for _v in PATH DISPLAY WAYLAND_DISPLAY XDG_SESSION_TYPE XDG_CURRENT_DESKTOP NIRI_SOCKET QT_QPA_PLATFORM \
-            QT_QUICK_CONTROLS_STYLE QT_QPA_PLATFORMTHEME LD_PRELOAD $(env | sed -n 's/^\(APT_LAYER_[A-Z_]*\)=.*/\1/p'); do
+            QT_QUICK_CONTROLS_STYLE QT_QPA_PLATFORMTHEME LD_PRELOAD $(env | sed -n 's/^\(APT_LAYER_[A-Z0-9_]*\)=.*/\1/p'); do
             eval "_isset=\${$_v+x}"
             [ -n "$_isset" ] && _envs="$_envs --setenv=$_v"
         done

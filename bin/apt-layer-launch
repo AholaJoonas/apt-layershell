@@ -1,5 +1,5 @@
 #!/bin/sh
-# apt-layer-launch - start Awakened PoE Trade so that its UI opens in apt-layer.
+# apt-layer-launch - start Awakened PoE Trade (or Exiled Exchange 2, see TOOL) so that its UI opens in apt-layer.
 #
 # APT runs headless (--no-overlay: xwayland-satellite can't show its X11 overlay window) and opens its UI
 # with xdg-open http://localhost:<port>/index.html. Our xdg-open shim (lib/xdg-open-shim) is first on
@@ -11,6 +11,7 @@
 # running one anything), so then only the overlay is started - or left alone if it's already up.
 set -eu
 . "$(dirname "$(readlink -f "$0")")/../lib/common.sh"
+load_tool   # also pins APT_LAYER_TOOL for the tool's environment (its xdg-open shim -> apt-layer)
 
 case $(apt_state) in
     ok)
@@ -19,12 +20,12 @@ case $(apt_state) in
     wrong)
         # Started without --no-overlay (e.g. from an AppImage manager's own menu entry): its UI can't reach
         # the overlay that way. Restart it properly.
-        notify-send "APT Layer" "Restarting Awakened PoE Trade for APT Layer…" 2>/dev/null || true
-        python3 "$TREE/lib/ctl.py" stop-apt || die "couldn't stop the running Awakened PoE Trade" ;;
+        notify-send "APT Layer" "Restarting $TOOL_NAME for APT Layer…" 2>/dev/null || true
+        python3 "$TREE/lib/ctl.py" stop-apt || die "couldn't stop the running $TOOL_NAME" ;;
 esac
 
 app=$(find_apt)
-[ -n "$app" ] || die "Awakened PoE Trade not found: set APPIMAGE= in $CONFIG_FILE"
+[ -n "$app" ] || die "$TOOL_NAME not found: set $TOOL_SETTING= in $CONFIG_FILE"
 [ -x "$app" ] || die "$app is not executable"
 
 export XDG_SESSION_TYPE=x11

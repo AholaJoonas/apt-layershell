@@ -1,6 +1,10 @@
 # apt-layer config: ~/.config/apt-layer/config
 # KEY=value, one per line. Environment variables APT_LAYER_<KEY> override these.
 
+# Trade tool: apt = Awakened PoE Trade (Path of Exile 1), ee2 = Exiled Exchange 2 (Path of Exile 2), or auto =
+# the one that's running, else the one whose game is running, else the only one installed, else apt.
+#TOOL=auto
+
 # Output (monitor) to draw the overlay on: a niri output name like DP-2, or "auto" =
 # the output Path of Exile's window is on (checked when the overlay starts and when PoE starts; before PoE runs,
 # the focused output).
@@ -13,3 +17,6 @@
 # Awakened PoE Trade executable for apt-layer-launch. Default: the newest
 # Awakened-PoE-Trade*.AppImage in ~/.local/bin, ~/Applications or ~/AppImages, else `awakened-poe-trade`.
 #APPIMAGE=/home/me/Applications/Awakened-PoE-Trade-3.29.108.AppImage
+
+# Exiled Exchange 2 executable, found the same way (Exiled-Exchange-2*.AppImage, else `exiled-exchange-2`).
+#EE2_APPIMAGE=/home/me/Applications/Exiled-Exchange-2-0.16.3.AppImage

@@ -4,13 +4,13 @@ Each check: {"id", "group", "level", "text", "fix"?}
   level: ok | info | suggest (optional improvement) | warn | fail (APT Layer can't work)
   fix:   {"type": "install", "packages", "command"?, "url"?}   - packages to install (we never run sudo)
          {"type": "build"}                                     - `apt-layer build` (preload library)
-         {"type": "choose-apt", "url"}                         - pick / download Awakened PoE Trade
+         {"type": "choose-apt", "url", "setting"}              - pick / download the trade tool (setting = its
+                                                                 executable's config key)
          {"type": "restart-apt"} | {"type": "menu-entry"}
 """
 import ctypes, os, re, shutil, subprocess, sys
 
 QUICKSHELL_URL = "https://quickshell.org/docs/guide/install-setup/"
-APT_RELEASES_URL = "https://github.com/SnosMe/awakened-poe-trade/releases"
 
 # Package names per distro family (best effort; the text always names the component too).
 PKGS = {
@@ -81,6 +81,9 @@ def _x_display():
 def run_checks(ctl):
     """ctl = the lib/ctl.py module (TREE, config, APT discovery, menu entries, niri helpers)."""
     tree = ctl.TREE
+    cfg = ctl.read_config()
+    tool = ctl.resolve_tool(cfg)
+    name, short, game = tool["name"], tool["short"], tool["game"]
     shim = os.path.join(tree, "lib", "libqs-webengine-shim.so")
     out = []
     add = lambda id, group, level, text, fix=None: out.append(
@@ -109,7 +112,7 @@ def run_checks(ctl):
     if os.path.isfile(os.path.join(qml, "QtWebEngine", "qmldir")):
         add("webengine", "Overlay", "ok", "Qt WebEngine (QML module)")
     else:
-        add("webengine", "Overlay", "fail", "Qt WebEngine's QML module is missing (it shows APT's page)",
+        add("webengine", "Overlay", "fail", f"Qt WebEngine's QML module is missing (it shows {short}'s page)",
             install_fix("webengine"))
     can_build = (os.path.isfile(os.path.join(tree, "Makefile")) and shutil.which("make") and shutil.which("c++")
                  and shutil.which("pkg-config") and _run("pkg-config", "--exists", "Qt6Core")[0] == 0)
@@ -143,7 +146,7 @@ def run_checks(ctl):
             add("xlib", "Game", "fail", "python-xlib can't be imported (lib/vendor is missing?)")
     d = _x_display()
     if not d:
-        add("xdisplay", "Game", "fail", "No X display: Path of Exile and APT must run on X11 (Xwayland / xwayland-satellite)")
+        add("xdisplay", "Game", "fail", f"No X display: {game} and {short} must run on X11 (Xwayland / xwayland-satellite)")
     else:
         try:
             if vendor not in sys.path:
@@ -158,54 +161,57 @@ def run_checks(ctl):
         else:
             add("xdisplay", "Game", "fail", f"X display {d}: can't connect, or no RECORD extension (needed to see clicks and keys in the game)")
 
-    poe = ctl.poe_status(ctl.niri("windows"), ctl.niri("workspaces"))
+    poe = ctl.poe_status(ctl.niri("windows"), ctl.niri("workspaces"), game)
     if not poe["running"]:
-        add("poe-x11", "Game", "info", "Path of Exile isn't running (its window is checked while it runs)")
+        add("poe-x11", "Game", "info", f"{game} isn't running (its window is checked while it runs)")
     elif poe["x11"]:
-        add("poe-x11", "Game", "ok", "Path of Exile runs on X11")
+        add("poe-x11", "Game", "ok", f"{game} runs on X11")
     elif poe["x11"] is False:
-        add("poe-x11", "Game", "fail", "Path of Exile runs as a native Wayland window. APT and APT Layer need it on "
+        add("poe-x11", "Game", "fail", f"{game} runs as a native Wayland window. {short} and APT Layer need it on "
             "X11: remove PROTON_ENABLE_WAYLAND (or other Wayland options) from its Steam launch options, then "
             "restart the game")
     else:
-        add("poe-x11", "Game", "warn", "Can't tell whether Path of Exile runs on X11 (no X display to ask)")
+        add("poe-x11", "Game", "warn", f"Can't tell whether {game} runs on X11 (no X display to ask)")
 
     # Tools
-    for tool, comp in (("ss", "iproute"), ("setsid", "util-linux"), ("xdg-open", "xdg-utils")):
-        if shutil.which(tool):
-            add(tool, "Tools", "ok", tool)
+    for cmd, comp in (("ss", "iproute"), ("setsid", "util-linux"), ("xdg-open", "xdg-utils")):
+        if shutil.which(cmd):
+            add(cmd, "Tools", "ok", cmd)
         else:
-            add(tool, "Tools", "fail", f"{tool} is missing", install_fix(comp))
+            add(cmd, "Tools", "fail", f"{cmd} is missing", install_fix(comp))
     if os.environ.get("APT_LAYER_NO_SYSTEMD"):
-        add("systemd", "Tools", "info", "APT_LAYER_NO_SYSTEMD is set: APT and the overlay run as children of whatever started them")
+        add("systemd", "Tools", "info", f"APT_LAYER_NO_SYSTEMD is set: {short} and the overlay run as children of whatever started them")
     elif shutil.which("systemd-run") and _run("systemctl", "--user", "show-environment")[0] == 0:
-        add("systemd", "Tools", "ok", "systemd user session (APT and the overlay run as their own user services)")
+        add("systemd", "Tools", "ok", f"systemd user session ({short} and the overlay run as their own user services)")
     else:
-        add("systemd", "Tools", "info", "No systemd user session: APT and the overlay run as children of whatever started them")
+        add("systemd", "Tools", "info", f"No systemd user session: {short} and the overlay run as children of whatever started them")
 
-    # Awakened PoE Trade
-    exe, how = ctl.find_apt_info()
+    # The trade tool (Awakened PoE Trade or Exiled Exchange 2)
+    choose = {"type": "choose-apt", "url": tool["releases"], "setting": tool["setting"]}
+    exe, how = ctl.find_apt_info(cfg, tool)
     if not exe:
-        add("apt", "Awakened PoE Trade", "fail", "Awakened PoE Trade wasn't found",
-            {"type": "choose-apt", "url": APT_RELEASES_URL})
+        add("apt", name, "fail", f"{name} wasn't found", choose)
     elif not os.path.exists(exe):
-        add("apt", "Awakened PoE Trade", "fail", f"{exe} doesn't exist ({how})", {"type": "choose-apt", "url": APT_RELEASES_URL})
+        add("apt", name, "fail", f"{exe} doesn't exist ({how})", choose)
     elif not os.access(exe, os.X_OK):
-        add("apt", "Awakened PoE Trade", "fail", f"{exe} is not executable (chmod +x it, or choose another)",
-            {"type": "choose-apt", "url": APT_RELEASES_URL})
+        add("apt", name, "fail", f"{exe} is not executable (chmod +x it, or choose another)", choose)
     else:
-        add("apt", "Awakened PoE Trade", "ok", f"{exe} ({how})")
-    procs = ctl.apt_main_processes()
+        add("apt", name, "ok", f"{exe} ({how})")
+    if ctl.effective("TOOL", cfg) == "auto":
+        others = [t for t in ctl.TOOLS.values() if t is not tool and ctl.find_apt_info(cfg, t)[0]]
+        if others:
+            add("tool", name, "info", f"Using {name} (for {game}); {others[0]['name']} is installed too. "
+                f"Pick one in Settings or with: apt-layer config TOOL {tool['id']}|{others[0]['id']}")
+    procs = ctl.tool_main_processes(tool)
     if not procs:
-        add("apt-running", "Awakened PoE Trade", "info", "Not running right now")
+        add("apt-running", name, "info", "Not running right now")
     elif any(b"--no-overlay" in a for _, a in procs):
-        add("apt-running", "Awakened PoE Trade", "ok", "Running for APT Layer")
+        add("apt-running", name, "ok", "Running for APT Layer")
     else:
-        add("apt-running", "Awakened PoE Trade", "warn", "Running, but not started for APT Layer (e.g. from an AppImage "
+        add("apt-running", name, "warn", "Running, but not started for APT Layer (e.g. from an AppImage "
             "manager's menu entry), so its UI can't reach the overlay", {"type": "restart-apt"})
 
     # Settings
-    cfg = ctl.read_config()
     want = ctl.effective("OUTPUT", cfg)
     out_name = want
     if want == "auto":
@@ -214,7 +220,7 @@ def run_checks(ctl):
     outputs = {o["name"]: o for o in ctl.outputs_list(ctl.niri("outputs"))}
     o = outputs.get(out_name)
     if want == "auto" and not out_name:
-        add("output", "Settings", "ok", "Monitor: automatic (the one Path of Exile is on)")
+        add("output", "Settings", "ok", f"Monitor: automatic (the one {game} is on)")
     elif o and (o["x"], o["y"], o["scale"]) != (0, 0, 1):
         add("output", "Settings", "warn", f"Monitor {out_name} is at {o['x']},{o['y']} with scale {o['scale']}: only a "
             "monitor at 0,0 with scale 1 is tested (mouse-away closing and click areas may be off)")
@@ -248,7 +254,7 @@ def print_text(checks, tree, version=""):
         elif fix.get("type") == "build":
             line += "\n         -> apt-layer build"
         elif fix.get("type") == "choose-apt":
-            line += f"\n         -> download it ({fix['url']}), or set it: apt-layer config APPIMAGE /path/to/AppImage"
+            line += f"\n         -> download it ({fix['url']}), or set it: apt-layer config {fix.get('setting', 'APPIMAGE')} /path/to/AppImage"
         elif fix.get("type") == "restart-apt":
             line += "\n         -> apt-layer restart-apt"
         elif fix.get("type") == "menu-entry":

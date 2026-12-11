@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """niri-query - small `niri msg -j` lookups for the shell scripts (so they don't need jq).
 
-  niri-query.py poe-output        output PoE's window ("Path of Exile") is on
+  niri-query.py poe-output [TITLE]  output PoE's window is on (TITLE: "Path of Exile" (default) / "Path of Exile 2")
   niri-query.py focused-output    focused output's name
   niri-query.py geometry NAME     "x y scale" of an output (logical)
   niri-query.py focus APP_ID      focus the newest window with that app-id; exit 1 if there is none
@@ -23,7 +23,8 @@ def main(argv):
     cmd = argv[1] if len(argv) > 1 else ""
     if cmd == "poe-output":
         windows, workspaces = niri("windows") or [], niri("workspaces") or []
-        ws_id = next((w.get("workspace_id") for w in windows if w.get("title") == "Path of Exile"), None)
+        title = argv[2] if len(argv) > 2 else "Path of Exile"
+        ws_id = next((w.get("workspace_id") for w in windows if w.get("title") == title), None)
         out = next((ws.get("output") for ws in workspaces if ws.get("id") == ws_id), None) if ws_id is not None else None
         if out:
             print(out)

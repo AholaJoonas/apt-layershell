@@ -3,6 +3,10 @@
 How APT Layer works, what it changes on your system, and the full command reference. How APT's own UI is
 adapted: [apt-integration.md](apt-integration.md).
 
+"APT" below stands for the trade tool in use: Awakened PoE Trade (Path of Exile 1) or Exiled Exchange 2 (EE2,
+its fork for Path of Exile 2). They differ only in names: executable, process, the game's window title and
+Steam app; see [Trade tool](#trade-tool).
+
 ## How it works
 
 ```
@@ -52,7 +56,7 @@ About 450 MB (PSS) for the overlay, on top of APT's own ~195 MB without its wind
   the terminal or window they were started from, so they don't inherit its per-app settings (cgroup limits,
   per-app network rules). APT's output: `journalctl --user -u 'apt-layer-apt-*'`. Without a systemd user
   session, or with `APT_LAYER_NO_SYSTEMD=1`, they're started with `setsid`.
-- The overlay quits when APT exits (it checks for the `awakened-poe-tr` process every 5 s). Closing the control
+- The overlay quits when APT exits (it checks for the `awakened-poe-tr` / `exiled-exchange` process every 5 s). Closing the control
   window leaves both running: while APT runs, its ✕ and the compositor's close (e.g. niri's Mod+Q) ask whether
   to quit APT too (the close request is refused until you choose).
 - With `OUTPUT=auto` (the default) the overlay follows the monitor PoE's window is on: it's checked when the
@@ -63,24 +67,42 @@ About 450 MB (PSS) for the overlay, on top of APT's own ~195 MB without its wind
 - **One UI per APT**: APT sends price checks to the page that connected last, so a browser tab with APT's UI
   steals them.
 
-## Finding Awakened PoE Trade
+## Trade tool
 
-Order: the `APPIMAGE` setting; then the newest file from other apps' menu entries
+| | Awakened PoE Trade (`TOOL=apt`) | Exiled Exchange 2 (`TOOL=ee2`) |
+|---|---|---|
+| Game window title | `Path of Exile` | `Path of Exile 2` |
+| Executable / process | `awakened-poe-trade` / `awakened-poe-tr` | `exiled-exchange-2` / `exiled-exchange` |
+| Executable setting | `APPIMAGE` | `EE2_APPIMAGE` |
+| Steam app (`launch-game`) | 238960 | 2694490 |
+
+`TOOL=auto` (the default) picks the one that runs (one started for APT Layer first), else the one whose game
+window is open (niri), else the only one installed, else Awakened PoE Trade. `apt-layer-launch` passes its
+choice on to the tool it starts (`APT_LAYER_TOOL`), so that tool's xdg-open shim and the overlay stay on it.
+A running overlay for the other tool is restarted rather than pointed at the new URL. The overlay's adapter is
+the same for both: EE2 keeps APT's UI, websocket events and command line.
+
+## Finding Awakened PoE Trade / Exiled Exchange 2
+
+Order: the `APPIMAGE` (`EE2_APPIMAGE`) setting; then the newest file from other apps' menu entries
 (`~/.local/share/applications`, `$XDG_DATA_DIRS/applications`) and the usual folders (`~/.local/bin`,
 `~/Applications` incl. one level of subfolders, `~/AppImages`, `~/.local/share/AppImages`, `~/Downloads`,
-`/opt`), matching `awakened…poe…trade` case-insensitively; then an `awakened-poe-trade` command on `PATH`.
-That covers AppImageLauncher, Gear Lever (renamed `*.appimage`), AM / AppMan and packages.
-`apt-layer doctor` shows what was found and how.
+`/opt`), matching `awakened…poe…trade` (`exiled…exchange…2`) case-insensitively; then an `awakened-poe-trade`
+(`exiled-exchange-2`) command on `PATH`. That covers AppImageLauncher, Gear Lever (renamed `*.appimage`),
+AM / AppMan and packages. `apt-layer doctor` shows what was found and how.
 
 ## Settings
 
 `~/.config/apt-layer/config` (`KEY=value`; example: `share/config.example`), also settable with
-`apt-layer config KEY VALUE` or `APT_LAYER_<KEY>` environment variables. The control window shows the first two.
+`apt-layer config KEY VALUE` or `APT_LAYER_<KEY>` environment variables. The control window shows all but
+`KEYBOARD` (the executable of the tool in use only).
 
 | Key | Default | |
 |---|---|---|
+| `TOOL` | `auto` | `apt` (Awakened PoE Trade), `ee2` (Exiled Exchange 2), or `auto` (see [Trade tool](#trade-tool)) |
 | `OUTPUT` | `auto` | Monitor for the overlay: a niri output name, or `auto` = follow the one PoE is on |
 | `APPIMAGE` | found automatically | The Awakened PoE Trade executable |
+| `EE2_APPIMAGE` | found automatically | The Exiled Exchange 2 executable |
 | `KEYBOARD` | `exclusive` | Advanced: `exclusive` gives the overlay the keyboard as soon as it's interactive (Esc works at once); `ondemand` only after a click on it. Only for compositors or other overlay tools that clash with the default |
 
 ## What gets written outside the folder
@@ -102,10 +124,10 @@ and APT's own settings. The overlay's web view keeps no profile on disk. The con
 | `apt-layer --restart` | Restart the overlay on APT's UI |
 | `apt-layer restart-apt` | Quit APT (however it was started) and start it again for APT Layer |
 | `apt-layer quit` | Quit APT and the overlay (the control window's ✕ → *Quit APT too*) |
-| `apt-layer launch-game` | Start Path of Exile through Steam (`steam://rungameid/238960`; your launch options apply) |
+| `apt-layer launch-game` | Start Path of Exile (2 with EE2) through Steam (`steam://rungameid/238960` / `2694490`; your launch options apply) |
 | `apt-layer ui` | Open the control window (focuses it if it's open) |
 | `apt-layer status [--json]` | APT, PoE and overlay status |
-| `apt-layer config KEY [VALUE]` | Show or set `OUTPUT` / `KEYBOARD` / `APPIMAGE` (`""` = default); applies to a running overlay |
+| `apt-layer config KEY [VALUE]` | Show or set `TOOL` / `OUTPUT` / `KEYBOARD` / `APPIMAGE` / `EE2_APPIMAGE` (`""` = default); `OUTPUT` and `KEYBOARD` apply to a running overlay |
 | `apt-layer menu-entry add\|remove\|print [ui\|launch]` | App-menu entry for this copy |
 | `apt-layer doctor [--json]` | Setup / health checks with fixes (the control window's Setup list) |
 | `apt-layer build` | Build the preload library |

@@ -111,6 +111,26 @@ behaviour would have to be rebuilt by poking Vue internals instead of feeding AP
 - Before the `toggle-overlay` filter, Shift+Space showed Electron's "A JavaScript error occurred in the main
   process … tracking mode" dialog; with the filter it doesn't.
 
+## Exiled Exchange 2 (0.16.3, checked 2026-12-11)
+
+EE2 is APT's fork for Path of Exile 2. Read from the bundled `app.asar` of `Exiled-Exchange-2-0.16.3.AppImage`
+(and its source at `v0.16.3`); the adapter works unchanged:
+
+- Same main-process behaviour: `--no-overlay` skips the overlay window, `loadAppPage()` →
+  `shell.openExternal('http://localhost:<port>/index.html')`, `electron-overlay-window` (4.0.2) in tracking
+  mode, `assertOverlayActive()` → `activateOverlay()` throws, so the `toggle-overlay` filter is still needed.
+- Same renderer contract: `isElectron` = `navigator.userAgent.includes("Electron")`; `/events` websocket; every
+  event the adapter rewrites or watches is unchanged. EE2 adds `OVERLAY->MAIN::render-state`,
+  `CLIENT->MAIN::re-parse-log` and `CLIENT->MAIN::write-data` (passed through; main only listens to
+  `render-state` when it has an overlay window).
+- Same DOM: `#app`, `#overlay-window > [id^="widget-"]`, `#price-window`, `<webview>`; default overlay key
+  `Shift + Space`.
+- Differences, all host side: binary `exiled-exchange-2` (process `exiled-exchange`), default `windowTitle`
+  `Path of Exile 2`, Steam app 2694490, config in `~/.config/exiled-exchange-2/apt-data/`.
+- Verified (2026-12-11, niri): started by `apt-layer-launch`, EE2 attaches to the `Path of Exile 2` window
+  (`overlay-attached`) and its "running in the background" notification shows in the overlay. Price checks,
+  track-area and the overlay key are not yet verified in game the way APT was above.
+
 ## Open
 
 - Outputs not at 0,0 or with fractional scale: `window.screenX` in the layer surface, X pointer coordinates

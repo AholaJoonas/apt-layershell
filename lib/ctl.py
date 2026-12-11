@@ -1,14 +1,19 @@
 #!/usr/bin/env python3
 """ctl.py - status and config helpers for bin/apt-layer (and the control window).
 
-  ctl.py status [--json]        APT, PoE, overlay, outputs, config (text, or JSON for the control window)
+  ctl.py status [--json]        the trade tool, PoE, overlay, outputs, config (text, or JSON for the control window)
   ctl.py config-get KEY         effective value (env APT_LAYER_KEY > config file > default)
   ctl.py config-set KEY VALUE   write KEY=VALUE to the config file (VALUE "" removes the line)
   ctl.py checks [--json]        setup / health checks (`apt-layer doctor`; the window's Setup list)
   ctl.py version                APT Layer's version (plus the commit for git checkouts)
-  ctl.py find-apt [--why]        the APT executable that apt-layer-launch would start
+  ctl.py tool-env               the trade tool in use, as shell assignments (TOOL, TOOL_NAME, TOOL_PROC, ...)
+  ctl.py url                    the trade tool's UI URL (from its listening port); exit 1 if it isn't running
+  ctl.py find-apt [--why]       the trade tool's executable that apt-layer-launch would start
   ctl.py apt-state              none | ok (runs with --no-overlay) | wrong (started some other way)
-  ctl.py stop-apt               quit a running APT (waits up to ~40 s)
+  ctl.py stop-apt               quit the running trade tool (waits up to ~40 s)
+
+The trade tool is Awakened PoE Trade (TOOL=apt, Path of Exile 1) or its Path of Exile 2 fork Exiled Exchange 2
+(TOOL=ee2); TOOL=auto picks one (see resolve_tool). Both serve the same UI, so the overlay side is the same.
   ctl.py desktop-entry print|add|remove [ui|launch]
                                 app-menu entry for this copy: ui = "APT Layer UI" (the control window),
                                 launch = "APT Layer" (starts APT + overlay); in $XDG_DATA_HOME/applications
@@ -21,10 +26,42 @@ TREE = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 QS_CFG = os.path.join(TREE, "quickshell")
 CONFIG_FILE = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"),
                            "apt-layer", "config")
+_is_path = lambda v: v == "" or os.path.isabs(os.path.expanduser(v))
 KEYS = {
+    "TOOL": ("auto", lambda v: v in ("auto", "apt", "ee2")),
     "OUTPUT": ("auto", lambda v: v == "auto" or re.fullmatch(r"[\w.:-]+", v)),
     "KEYBOARD": ("exclusive", lambda v: v in ("exclusive", "ondemand")),
-    "APPIMAGE": ("", lambda v: v == "" or os.path.isabs(os.path.expanduser(v))),
+    "APPIMAGE": ("", _is_path),          # Awakened PoE Trade's executable (name kept from before EE2 support)
+    "EE2_APPIMAGE": ("", _is_path),      # Exiled Exchange 2's executable
+}
+
+# The trade tools APT Layer can host. Exiled Exchange 2 is a fork of Awakened PoE Trade for Path of Exile 2:
+# same command line (--no-overlay), same local web UI and /events protocol, so only these details differ.
+TOOLS = {
+    "apt": {
+        "id": "apt",
+        "name": "Awakened PoE Trade",
+        "short": "APT",
+        "binary": "awakened-poe-trade",          # Electron binary inside the AppImage / package
+        "proc": "awakened-poe-tr",               # its process name (comm): the binary cut to 15 characters
+        "pattern": r"awakened[-_ .]?poe[-_ .]?trade",
+        "setting": "APPIMAGE",
+        "game": "Path of Exile",                 # the game's window title (APT's default windowTitle)
+        "steamAppId": "238960",
+        "releases": "https://github.com/SnosMe/awakened-poe-trade/releases",
+    },
+    "ee2": {
+        "id": "ee2",
+        "name": "Exiled Exchange 2",
+        "short": "EE2",
+        "binary": "exiled-exchange-2",
+        "proc": "exiled-exchange",
+        "pattern": r"exiled[-_ .]?exchange[-_ .]?2",
+        "setting": "EE2_APPIMAGE",
+        "game": "Path of Exile 2",
+        "steamAppId": "2694490",
+        "releases": "https://github.com/Kvan7/Exiled-Exchange-2/releases",
+    },
 }
 
 
@@ -59,7 +96,7 @@ def read_config():
     try:
         with open(CONFIG_FILE) as f:
             for line in f:
-                m = re.match(r"\s*([A-Z_]+)\s*=\s*(.*?)\s*$", line)
+                m = re.match(r"\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$", line)
                 if m and not line.lstrip().startswith("#"):
                     vals[m.group(1)] = m.group(2).strip('"')
     except OSError:
@@ -161,19 +198,19 @@ def niri(*args):
         return None
 
 
-# --- Finding APT --------------------------------------------------------------------------------
+# --- Finding the trade tool ------------------------------------------------------------------------
 # AppImage managers put and name the file differently: AppImageLauncher keeps it in ~/Applications,
 # Gear Lever uses ~/AppImages and often a lowercase "*.appimage" name, AM installs
 # /opt/awakened-poe-trade/awakened-poe-trade (or ~/Applications/...) plus a command on PATH. Most of them
 # also write a menu entry that starts it - the most reliable hint about where it is.
-APT_NAME = re.compile(r"awakened[-_ .]?poe[-_ .]?trade", re.I)
 APT_DIRS = ["~/.local/bin", "~/Applications", "~/AppImages", "~/.local/share/AppImages", "~/Downloads", "/opt"]
 
 
-def _is_apt_file(path):
+def _is_tool_file(path, tool):
     name = os.path.basename(path)
-    return (APT_NAME.search(name) is not None
-            and (name.lower().endswith(".appimage") or APT_NAME.fullmatch(name) is not None)
+    pat = re.compile(tool["pattern"], re.I)
+    return (pat.search(name) is not None
+            and (name.lower().endswith(".appimage") or pat.fullmatch(name) is not None)
             and os.path.isfile(path) and os.access(path, os.X_OK))
 
 
@@ -195,7 +232,7 @@ def _exec_target(line):
     return None
 
 
-def _menu_entry_candidates():
+def _menu_entry_candidates(tool):
     dirs = [APPS_DIR] + [os.path.join(d, "applications") for d in
                          (os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":") if d]
     found = []
@@ -213,12 +250,12 @@ def _menu_entry_candidates():
             except OSError:
                 continue
             t = _exec_target(m.group(1)) if m else None
-            if t and not _ours(t) and _is_apt_file(t):
+            if t and not _ours(t) and _is_tool_file(t, tool):
                 found.append((t, "menu entry " + os.path.join(d, n)))
     return found
 
 
-def _folder_candidates():
+def _folder_candidates(tool):
     found = []
     for d in map(os.path.expanduser, APT_DIRS):
         try:
@@ -227,32 +264,32 @@ def _folder_candidates():
             continue
         for n in entries:
             p = os.path.join(d, n)
-            if os.path.isdir(p) and APT_NAME.search(n):          # AM: <dir>/awakened-poe-trade/<file>
+            if os.path.isdir(p) and re.search(tool["pattern"], n, re.I):   # AM: <dir>/awakened-poe-trade/<file>
                 try:
                     found += [(os.path.join(p, m), "folder " + p) for m in os.listdir(p)
-                              if _is_apt_file(os.path.join(p, m))]
+                              if _is_tool_file(os.path.join(p, m), tool)]
                 except OSError:
                     pass
-            elif _is_apt_file(p):
+            elif _is_tool_file(p, tool):
                 found.append((p, "folder " + d))
     return found
 
 
-def find_apt_info(cfg=None):
-    """(path, how it was found) of the APT executable to start; ("", reason) if none."""
+def find_apt_info(cfg=None, tool=None):
+    """(path, how it was found) of the trade tool's executable to start; ("", reason) if none."""
     cfg = read_config() if cfg is None else cfg
-    a = effective("APPIMAGE", cfg)
+    tool = tool or resolve_tool(cfg)
+    a = effective(tool["setting"], cfg)
     if a:
-        return os.path.expanduser(a), "setting APPIMAGE"
+        return os.path.expanduser(a), "setting " + tool["setting"]
     cands = {}
-    for path, src in _folder_candidates() + _menu_entry_candidates():   # menu entry wins for the label
+    for path, src in _folder_candidates(tool) + _menu_entry_candidates(tool):   # menu entry wins for the label
         cands[os.path.realpath(path)] = (path, src)
     if cands:
         return max(cands.values(), key=lambda c: os.path.getmtime(c[0]))
-    for name in ("awakened-poe-trade", "Awakened-PoE-Trade"):
-        w = shutil.which(name)
-        if w and not _ours(w):
-            return w, "PATH"
+    w = shutil.which(tool["binary"])
+    if w and not _ours(w):
+        return w, "PATH"
     return "", "not found"
 
 
@@ -260,9 +297,35 @@ def find_apt(cfg=None):
     return find_apt_info(cfg)[0]
 
 
-# --- APT processes --------------------------------------------------------------------------------
-def apt_main_processes():
-    """[(pid, args)] of APT's main process (the "awakened-poe-trade" binary, not its --type= children)."""
+# --- Which trade tool -----------------------------------------------------------------------------
+def resolve_tool(cfg=None):
+    """The TOOLS entry in use. TOOL=apt / ee2, or auto: the one that runs (one started for APT Layer first),
+    else the one whose game runs, else the only one installed, else Awakened PoE Trade."""
+    cfg = read_config() if cfg is None else cfg
+    want = effective("TOOL", cfg)
+    if want in TOOLS:
+        return TOOLS[want]
+    running = [(t, a) for t in TOOLS.values() for _, a in tool_main_processes(t)]
+    if running:
+        return next((t for t, a in running if b"--no-overlay" in a), running[0][0])
+    titles = {w.get("title") for w in niri("windows") or []}
+    for t in TOOLS.values():
+        if t["game"] in titles:
+            return t
+    installed = [t for t in TOOLS.values() if find_apt_info(cfg, t)[0]]
+    return installed[0] if len(installed) == 1 else TOOLS["apt"]
+
+
+def tool_env(tool):
+    """Shell assignments for lib/common.sh (eval'd)."""
+    vals = {"TOOL": tool["id"], "TOOL_NAME": tool["name"], "TOOL_SHORT": tool["short"], "TOOL_PROC": tool["proc"],
+            "TOOL_SETTING": tool["setting"], "GAME_TITLE": tool["game"], "STEAM_APPID": tool["steamAppId"]}
+    return "".join(f"{k}={shlex.quote(v)}\n" for k, v in vals.items())
+
+
+# --- Trade tool processes -------------------------------------------------------------------------
+def tool_main_processes(tool):
+    """[(pid, args)] of the tool's main process (e.g. the "awakened-poe-trade" binary, not its --type= children)."""
     procs = []
     for pid in os.listdir("/proc"):
         if not pid.isdigit():
@@ -273,40 +336,51 @@ def apt_main_processes():
         except OSError:
             continue
         exe = os.path.basename(args[0].decode(errors="replace")) if args else ""
-        if exe == "awakened-poe-trade" and not any(a.startswith(b"--type=") for a in args):
+        if exe == tool["binary"] and not any(a.startswith(b"--type=") for a in args):
             procs.append((int(pid), args))
     return procs
 
 
-def stop_apt(timeout=40):
-    """Quit APT (SIGTERM; it can take ~20 s), SIGKILL after `timeout`. True when it's gone."""
-    pids = [p for p, _ in apt_main_processes()]
-    for p in pids:
+def stop_apt(timeout=40, tool=None):
+    """Quit the trade tool (SIGTERM; it can take ~20 s), SIGKILL after `timeout`. True when it's gone."""
+    tool = tool or resolve_tool()
+    procs = lambda: tool_main_processes(tool)
+    for p, _ in procs():
         try:
             os.kill(p, signal.SIGTERM)
         except ProcessLookupError:
             pass
     end = time.monotonic() + timeout
     while time.monotonic() < end:
-        if not apt_main_processes():
+        if not procs():
             return True
         time.sleep(0.5)
-    for p, _ in apt_main_processes():
+    for p, _ in procs():
         try:
             os.kill(p, signal.SIGKILL)
         except ProcessLookupError:
             pass
     time.sleep(1)
-    return not apt_main_processes()
+    return not procs()
 
 
-def apt_status(cfg):
-    procs = [a for _, a in apt_main_processes()]
+def tool_port(tool):
+    """The tool's UI port (random per run), from its listening socket: users:(("<proc>",pid=...))."""
     _, out = run("ss", "-ltnpH")
-    m = re.search(r":(\d+)\s.*awakened", out, re.I)
-    port = int(m.group(1)) if m else None
-    exe, src = find_apt_info(cfg)
+    m = re.search(r':(\d+)\s.*users:\(\("' + re.escape(tool["proc"]) + '"', out)
+    return int(m.group(1)) if m else None
+
+
+def apt_status(cfg, tool):
+    procs = [a for _, a in tool_main_processes(tool)]
+    port = tool_port(tool)
+    exe, src = find_apt_info(cfg, tool)
     return {
+        "tool": tool["id"],
+        "name": tool["name"],
+        "short": tool["short"],
+        "setting": tool["setting"],
+        "releases": tool["releases"],
         "running": bool(procs) or port is not None,
         "port": port,
         "url": f"http://localhost:{port}/index.html" if port else None,
@@ -314,10 +388,6 @@ def apt_status(cfg):
         "executable": exe,
         "executableSource": src,
     }
-
-
-POE_TITLE = "Path of Exile"
-POE_STEAM_APPID = "238960"   # Path of Exile (1); APT is for PoE 1
 
 
 def steam_available():
@@ -335,8 +405,8 @@ def x_display():
     return m.group(1) if m else None
 
 
-def poe_on_x11():
-    """True/False: is there an X11 window titled "Path of Exile" on the game's X server; None if X can't be asked.
+def poe_on_x11(title):
+    """True/False: is there an X11 window titled `title` ("Path of Exile [2]") on the game's X server; None if X can't be asked.
     APT (hotkeys, item copy) and APT Layer's input watcher only work with PoE on X11."""
     d = x_display()
     if not d:
@@ -361,7 +431,7 @@ def poe_on_x11():
                     name = p.value if p else ""
                 if isinstance(name, bytes):
                     name = name.decode(errors="replace")
-                if name == POE_TITLE:
+                if name == title:
                     found = True
                     break
             except Exception:
@@ -372,16 +442,16 @@ def poe_on_x11():
         return None
 
 
-def poe_status(windows, workspaces, check_x11=True):
+def poe_status(windows, workspaces, title, check_x11=True):
     """PoE's window: running, output (niri), x11 (True / False = native Wayland / None = unknown)."""
-    w = next((w for w in windows or [] if w.get("title") == POE_TITLE), None)
+    w = next((w for w in windows or [] if w.get("title") == title), None)
     out = None
     if w is not None:
         out = next((ws.get("output") for ws in workspaces or [] if ws.get("id") == w.get("workspace_id")), None)
     # Ask X only when it matters: PoE seen by niri, or no niri to ask.
-    x11 = poe_on_x11() if check_x11 and (w is not None or windows is None) else None
+    x11 = poe_on_x11(title) if check_x11 and (w is not None or windows is None) else None
     running = w is not None or (windows is None and bool(x11))
-    return {"running": running, "output": out, "x11": x11 if running else None}
+    return {"running": running, "title": title, "output": out, "x11": x11 if running else None}
 
 
 def overlay_status():
@@ -408,15 +478,18 @@ def outputs_list(raw):
 
 def status():
     cfg = read_config()
+    tool = resolve_tool(cfg)
     windows, workspaces = niri("windows"), niri("workspaces")
     focused = (niri("focused-output") or {}).get("name")
-    poe = poe_status(windows, workspaces)
+    poe = poe_status(windows, workspaces, tool["game"])
     want = effective("OUTPUT", cfg)
     resolved = (poe["output"] or focused) if want == "auto" else want
     return {
         "version": version(),
         "niri": windows is not None,
-        "apt": apt_status(cfg),
+        "apt": apt_status(cfg, tool),
+        "tool": {"id": tool["id"], "name": tool["name"], "short": tool["short"], "game": tool["game"],
+                 "auto": effective("TOOL", cfg) == "auto"},
         "poe": poe,
         "overlay": overlay_status(),
         "steam": steam_available(),
@@ -433,19 +506,21 @@ def status():
 def status_text(st):
     yn = lambda b: "yes" if b else "no"
     a, p, o = st["apt"], st["poe"], st["overlay"]
-    lines = [f"Awakened PoE Trade: {'running on port ' + str(a['port']) if a['running'] and a['port'] else yn(a['running'])}"
+    lines = [f"{a['name']}: {'running on port ' + str(a['port']) if a['running'] and a['port'] else yn(a['running'])}"
              + ("" if a["noOverlay"] in (None, True) else "  (WARNING: not started with --no-overlay)"),
              f"  executable: {a['executable'] or 'not found'}" + (f"  ({a['executableSource']})" if a['executable'] else ""),
-             f"Path of Exile: {'running on ' + (p['output'] or '?') if p['running'] else 'not running'}"]
+             f"{p['title']}: {'running on ' + (p['output'] or '?') if p['running'] else 'not running'}"]
     if o.get("running"):
         lines.append(f"Overlay: {o.get('mode', '?')} on {o.get('output') or '?'}, "
-                     f"{'connected to APT' if o.get('connected') else 'not connected'}, "
+                     f"{'connected to ' + a['short'] if o.get('connected') else 'not connected'}, "
                      f"overlay key {o.get('overlayKey', '?')} {'grabbed' if o.get('keyGrab') == 'ok' else 'NOT grabbed'}")
     else:
         lines.append("Overlay: not running")
     c = st["config"]
-    lines.append(f"Config: OUTPUT={c['OUTPUT']} (-> {st['resolvedOutput'] or 'first screen'}), KEYBOARD={c['KEYBOARD']}"
-                 + (f", APPIMAGE={c['APPIMAGE']}" if c["APPIMAGE"] else "") + f"  [{c['file']}{'' if c['exists'] else ', not created'}]")
+    lines.append(f"Config: TOOL={c['TOOL']} (-> {a['tool']}), OUTPUT={c['OUTPUT']} (-> {st['resolvedOutput'] or 'first screen'}), "
+                 f"KEYBOARD={c['KEYBOARD']}"
+                 + "".join(f", {k}={c[k]}" for k in ("APPIMAGE", "EE2_APPIMAGE") if c[k])
+                 + f"  [{c['file']}{'' if c['exists'] else ', not created'}]")
     lines.append("Outputs: " + ", ".join(f"{x['name']} ({x['label']}, {x['width']}x{x['height']} at {x['x']},{x['y']})" for x in st["outputs"]))
     return "\n".join(lines)
 
@@ -469,13 +544,20 @@ def main(argv):
         return checks.print_text(res, TREE, version())
     elif cmd == "version":
         print(version())
+    elif cmd == "tool-env":
+        sys.stdout.write(tool_env(resolve_tool()))
+    elif cmd == "url":
+        port = tool_port(resolve_tool())
+        if port is None:
+            return 1
+        print(f"http://localhost:{port}/index.html")
     elif cmd == "find-apt":
         path, src = find_apt_info()
         if not path:
             return 1
         print(f"{path}\t{src}" if "--why" in argv else path)
     elif cmd == "apt-state":                       # none | ok (--no-overlay) | wrong (started some other way)
-        procs = apt_main_processes()
+        procs = tool_main_processes(resolve_tool())
         print("none" if not procs else "ok" if any(b"--no-overlay" in a for _, a in procs) else "wrong")
     elif cmd == "stop-apt":
         return 0 if stop_apt() else 1

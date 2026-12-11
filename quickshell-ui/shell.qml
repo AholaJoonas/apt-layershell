@@ -1,6 +1,7 @@
 //@ pragma ShellId apt-layer-ui
 //@ pragma AppId apt-layer
-// apt-layer control window: status of APT / PoE / the overlay, settings, start/stop.
+// apt-layer control window: status of the trade tool (Awakened PoE Trade or Exiled Exchange 2) / PoE /
+// the overlay, settings, start/stop.
 // Started with `apt-layer ui`. All work is done by bin/apt-layer; this only shows and calls it.
 
 import QtQuick
@@ -22,6 +23,10 @@ ShellRoot {
     property string outputText: ""       // doctor / log output
     property string outputTitle: ""
 
+    // The trade tool in use (TOOL setting): Awakened PoE Trade for Path of Exile, Exiled Exchange 2 for PoE 2.
+    readonly property string toolName: st?.apt?.name ?? "Awakened PoE Trade"
+    readonly property string toolShort: st?.apt?.short ?? "APT"
+    readonly property string gameTitle: st?.poe?.title ?? "Path of Exile"
     readonly property bool aptRunning: st?.apt?.running ?? false
     readonly property bool overlayRunning: st?.overlay?.running ?? false
     readonly property bool testPage: overlayRunning && st?.overlay?.adapter === false
@@ -100,7 +105,7 @@ ShellRoot {
         stdout: StdioCollector {
             onStreamFinished: {
                 try { root.st = JSON.parse(text); } catch (e) { console.warn("bad status:", e); return; }
-                if ((root.pending === "Starting" || root.pending === "Restarting APT") && !root.aptWrong
+                if ((root.pending === "Starting" || root.pending === "Restarting " + root.toolShort) && !root.aptWrong
                     && root.overlayRunning && root.st.overlay.connected) root.pending = "";
             }
         }
@@ -186,11 +191,11 @@ ShellRoot {
                 Label {
                     width: 460 - quitDialog.leftPadding - quitDialog.rightPadding
                     wrapMode: Text.Wrap
-                    text: "Do you want to quit Awakened PoE Trade too?\nNOTE: can take a few seconds to close"
+                    text: "Do you want to quit " + root.toolName + " too?\nNOTE: can take a few seconds to close"
                 }
                 footer: DialogButtonBox {
                     Button { text: "Keep it running"; highlighted: true; DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole }
-                    Button { text: "Quit APT too"; DialogButtonBox.buttonRole: DialogButtonBox.DestructiveRole }
+                    Button { text: "Quit " + root.toolShort + " too"; DialogButtonBox.buttonRole: DialogButtonBox.DestructiveRole }
                     Button { text: "Cancel"; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
                     onAccepted: Qt.quit()
                     onRejected: quitDialog.close()
@@ -205,13 +210,15 @@ ShellRoot {
 
             FileDialog {
                 id: appImageDialog
-                title: "Awakened PoE Trade executable"
-                nameFilters: ["AppImage (*.AppImage)", "All files (*)"]
+                // Config key of the tool's executable: APPIMAGE (Awakened PoE Trade) or EE2_APPIMAGE.
+                readonly property string setting: root.st?.apt?.setting ?? "APPIMAGE"
+                title: root.toolName + " executable"
+                nameFilters: ["AppImage (*.AppImage *.appimage)", "All files (*)"]
                 currentFolder: {
-                    const exe = root.st?.config?.APPIMAGE || root.st?.apt?.executable || "";
+                    const exe = root.st?.config?.[setting] || root.st?.apt?.executable || "";
                     return exe ? "file://" + exe.substring(0, exe.lastIndexOf("/")) : "";
                 }
-                onAccepted: root.setConfig("APPIMAGE", decodeURIComponent(selectedFile.toString().replace(/^file:\/\//, "")))
+                onAccepted: root.setConfig(setting, decodeURIComponent(selectedFile.toString().replace(/^file:\/\//, "")))
             }
 
             ColumnLayout {
@@ -234,7 +241,7 @@ ShellRoot {
                                 font.pixelSize: 12
                             }
                         }
-                        Label { text: "Awakened PoE Trade's overlay on layer-shell — for niri & others"; color: "#9aa0aa"; font.pixelSize: 12 }
+                        Label { text: "Awakened PoE Trade's / Exiled Exchange 2's overlay on layer-shell — for niri & others"; color: "#9aa0aa"; font.pixelSize: 12 }
                     }
                     Item { Layout.fillWidth: true }   // pushes the close button to the right edge
                     ToolButton {
@@ -318,14 +325,14 @@ ShellRoot {
                                     }
                                     Button {
                                         visible: fix.type === "choose-apt"
-                                        text: "Get Awakened PoE Trade"
+                                        text: "Get " + root.toolName
                                         onClicked: root.openUrl(fix.url)
                                     }
                                     Button {
                                         visible: fix.type === "restart-apt"
-                                        text: "Restart APT"
+                                        text: "Restart " + root.toolShort
                                         enabled: root.pending === ""
-                                        onClicked: root.act("Restarting APT", [root.launcher], 60000)
+                                        onClicked: root.act("Restarting " + root.toolShort, [root.launcher], 60000)
                                     }
                                     Button {
                                         visible: fix.type === "menu-entry"
@@ -350,19 +357,19 @@ ShellRoot {
                     Dot {
                         level: !root.aptRunning ? "off" : root.st.apt.noOverlay === false ? "warn" : "ok"
                     }
-                    Label { text: "Awakened PoE Trade"; font.bold: true }
+                    Label { text: root.toolName; font.bold: true }
                     Label {
                         Layout.fillWidth: true
                         wrapMode: Text.Wrap
                         text: !root.st ? "…"
                             : !root.aptRunning ? (root.st.apt.executable ? "Not running" : "Not running — executable not found (set it below)")
                             : root.aptWrong ? "Running, but not started for APT Layer (e.g. from another app's menu"
-                                              + " entry) — its UI can't reach the overlay. Use “Restart APT”."
+                                              + " entry) — its UI can't reach the overlay. Use “Restart " + root.toolShort + "”."
                             : "Running on port " + root.st.apt.port
                     }
 
                     Dot { level: !root.st?.poe?.running ? "off" : root.st.poe.x11 === false ? "fail" : "ok" }
-                    Label { text: "Path of Exile"; font.bold: true }
+                    Label { text: root.gameTitle; font.bold: true }
                     Label {
                         Layout.fillWidth: true
                         wrapMode: Text.Wrap
@@ -386,11 +393,11 @@ ShellRoot {
                             if (!root.st) return "…";
                             const o = root.st.overlay;
                             if (!o.running) return "Not running";
-                            if (o.adapter === false) return "Showing the test page (Restart overlay to go back to APT)";
+                            if (o.adapter === false) return "Showing the test page (Restart overlay to go back to " + root.toolShort + ")";
                             const problems = [];
-                            if (!o.connected) problems.push("not connected to APT yet");
+                            if (!o.connected) problems.push("not connected to " + root.toolShort + " yet");
                             if (o.keyGrab !== "ok") problems.push(`the overlay key (${o.overlayKey}) couldn't be grabbed`);
-                            return problems.length ? "Running, but " + problems.join(" and ") : "Running, connected to APT";
+                            return problems.length ? "Running, but " + problems.join(" and ") : "Running, connected to " + root.toolShort;
                         }
                     }
                 }
@@ -400,24 +407,24 @@ ShellRoot {
                     spacing: 8
                     Button {
                         text: root.pending !== "" ? root.pending + "…"
-                            : !root.aptRunning ? "Start APT + overlay"
-                            : root.aptWrong ? "Restart APT"
+                            : !root.aptRunning ? "Start " + root.toolShort + " + overlay"
+                            : root.aptWrong ? "Restart " + root.toolShort
                             : !root.overlayRunning || root.testPage ? "Start overlay" : "Running"
                         highlighted: true
                         enabled: root.st !== null && root.pending === "" && !root.setupBlocked
                                  && !(root.aptRunning && !root.aptWrong && root.overlayRunning && !root.testPage)
                         ToolTip.visible: hovered && (root.aptWrong || root.setupBlocked)
                         ToolTip.text: root.setupBlocked ? "Finish the setup above first"
-                            : "Quits Awakened PoE Trade (can take ~20 s) and starts it again for APT Layer"
+                            : "Quits " + root.toolName + " (can take ~20 s) and starts it again for APT Layer"
                         // apt-layer-launch handles every case: start APT, restart a wrongly started one,
                         // or start just the overlay.
                         onClicked: root.testPage ? root.act("Starting", [root.bin, "--restart"])
-                                 : root.aptWrong ? root.act("Restarting APT", [root.launcher], 60000)
+                                 : root.aptWrong ? root.act("Restarting " + root.toolShort, [root.launcher], 60000)
                                  : root.act("Starting", [root.launcher], root.aptRunning ? 4000 : 20000)
                     }
                     Button {
-                        text: root.poeRunning ? "Path of Exile running"
-                            : root.gameLaunching ? "Launching Path of Exile…" : "Launch Path of Exile"
+                        text: root.poeRunning ? root.gameTitle + " running"
+                            : root.gameLaunching ? "Launching " + root.gameTitle + "…" : "Launch " + root.gameTitle
                         enabled: root.st !== null && root.st.steam && !root.poeRunning && !root.gameLaunching
                         ToolTip.visible: hovered && root.st !== null && !root.st.steam
                         ToolTip.text: "Needs Steam (no handler for steam:// links found)"
@@ -441,7 +448,7 @@ ShellRoot {
                         text: "Test page"
                         enabled: root.pending === "" && !root.testPage
                         ToolTip.visible: hovered
-                        ToolTip.text: "Shows a test panel instead of APT (replaces APT's UI in the overlay until you restart it)"
+                        ToolTip.text: "Shows a test panel instead of " + root.toolShort + " (replaces its UI in the overlay until you restart it)"
                         onClicked: root.act("Starting test", [root.bin, "--test"])
                     }
                 }
@@ -455,12 +462,28 @@ ShellRoot {
                     rowSpacing: 8
                     Layout.fillWidth: true
 
+                    Label { text: "Trade tool" }
+                    ComboBox {
+                        Layout.fillWidth: true
+                        readonly property var values: ["auto", "apt", "ee2"]
+                        model: [
+                            "Auto — " + root.toolName + (root.st?.tool?.auto ? " (the one running or installed)" : ""),
+                            "Awakened PoE Trade — Path of Exile",
+                            "Exiled Exchange 2 — Path of Exile 2"
+                        ]
+                        currentIndex: Math.max(0, values.indexOf(root.st?.config?.TOOL ?? "auto"))
+                        enabled: root.pending === ""
+                        ToolTip.visible: hovered && root.aptRunning
+                        ToolTip.text: "Takes effect the next time you start it (" + root.toolName + " keeps running until then)"
+                        onActivated: idx => root.setConfig("TOOL", values[idx])
+                    }
+
                     Label { text: "Monitor" }
                     ComboBox {
                         id: outputBox
                         Layout.fillWidth: true
                         readonly property var values: ["auto"].concat((root.st?.outputs ?? []).map(o => o.name))
-                        model: ["Auto — the monitor Path of Exile is on"]
+                        model: ["Auto — the monitor " + root.gameTitle + " is on"]
                             .concat((root.st?.outputs ?? []).map(o => root.outputLabel(o)))
                         currentIndex: Math.max(0, values.indexOf(root.st?.config?.OUTPUT ?? "auto"))
                         onActivated: idx => root.setConfig("OUTPUT", values[idx])
@@ -485,13 +508,13 @@ ShellRoot {
                     }
 
 
-                    Label { text: "APT executable" }
+                    Label { text: root.toolShort + " executable" }
                     RowLayout {
                         Layout.fillWidth: true
                         TextField {
                             Layout.fillWidth: true
                             readOnly: true
-                            text: root.tilde(root.st?.config?.APPIMAGE ?? "")
+                            text: root.tilde(root.st?.config?.[appImageDialog.setting] ?? "")
                             placeholderText: root.st?.apt?.executable
                                 ? root.tilde("Automatic: " + root.st.apt.executable + "  (" + root.st.apt.executableSource + ")")
                                 : "Automatic: not found — choose it"
@@ -499,8 +522,8 @@ ShellRoot {
                         Button { text: "Choose…"; onClicked: appImageDialog.open() }
                         Button {
                             text: "Automatic"
-                            enabled: (root.st?.config?.APPIMAGE ?? "") !== ""
-                            onClicked: root.setConfig("APPIMAGE", "")
+                            enabled: (root.st?.config?.[appImageDialog.setting] ?? "") !== ""
+                            onClicked: root.setConfig(appImageDialog.setting, "")
                         }
                     }
                 }
