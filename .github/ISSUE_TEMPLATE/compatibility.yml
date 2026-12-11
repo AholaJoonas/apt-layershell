@@ -7,6 +7,7 @@ body:
       value: |
         APT Layer is built and tested on **niri**. Reports from other layer-shell compositors (Hyprland, Sway,
         KDE, river, Wayfire, COSMIC, …) help others know what to expect — including "everything works".
+        Exiled Exchange 2 (Path of Exile 2) support is preliminary, so reports with it are especially useful.
 
   - type: input
     id: compositor
@@ -31,6 +32,18 @@ body:
       required: true
 
   - type: dropdown
+    id: tool
+    attributes:
+      label: Trade tool
+      description: Shown as the first status line in the APT Layer UI (or by `bin/apt-layer status`)
+      options:
+        - Awakened PoE Trade (Path of Exile 1)
+        - Exiled Exchange 2 (Path of Exile 2)
+        - Both
+    validations:
+      required: true
+
+  - type: dropdown
     id: result
     attributes:
       label: Overall
@@ -49,14 +62,14 @@ body:
         - label: The APT Layer UI opens and its setup list is happy
         - label: The overlay shows over the game, and the game gets clicks and keys while it's idle
         - label: Price check (Ctrl+D) appears next to the inventory / stash and closes when the mouse moves away
-        - label: Locked price check (Ctrl+Alt+D) and APT's overlay key (Shift+Space)
+        - label: Locked price check (Ctrl+Alt+D) and APT's / EE2's overlay key (Shift+Space)
         - label: Esc / clicking the game returns to the game
 
   - type: textarea
     id: notes
     attributes:
       label: Notes
-      description: What didn't work, workarounds you needed, monitor layout / scaling, Path of Exile display mode.
+      description: What didn't work, workarounds you needed, monitor layout / scaling, Path of Exile (2) display mode.
 
   - type: textarea
     id: doctor

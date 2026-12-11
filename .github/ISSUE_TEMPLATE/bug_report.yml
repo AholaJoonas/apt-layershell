@@ -26,9 +26,20 @@ body:
       label: Quick checks
       description: These cause most problems.
       options:
-        - label: I started Awakened PoE Trade **from APT Layer** (the APT Layer UI's Start, or its "APT Layer" menu entry), not from APT's own or an AppImage manager's entry
-        - label: Path of Exile runs on **X11** (no `PROTON_ENABLE_WAYLAND=1` or similar in its launch options)
-        - label: Nothing else shows APT's UI (no browser tab with APT open)
+        - label: I started Awakened PoE Trade / Exiled Exchange 2 **from APT Layer** (the APT Layer UI's Start, or its "APT Layer" menu entry), not from its own or an AppImage manager's entry
+        - label: Path of Exile (2) runs on **X11** (no `PROTON_ENABLE_WAYLAND=1` or similar in its launch options)
+        - label: Nothing else shows APT's / EE2's UI (no browser tab with it open)
+
+  - type: dropdown
+    id: tool
+    attributes:
+      label: Trade tool
+      description: Shown as the first status line in the APT Layer UI (or by `bin/apt-layer status`)
+      options:
+        - Awakened PoE Trade (Path of Exile 1)
+        - Exiled Exchange 2 (Path of Exile 2)
+    validations:
+      required: true
 
   - type: input
     id: version
@@ -54,7 +65,7 @@ body:
       label: Overlay log
       description: |
         `bin/apt-layerctl log -t 100` while APT Layer runs (or right after the problem).
-        If APT itself misbehaves, also: `journalctl --user -u 'apt-layer-apt-*' -n 100`
+        If APT / EE2 itself misbehaves, also: `journalctl --user -u 'apt-layer-apt-*' -n 100` (same unit name for both)
       render: text
 
   - type: input
@@ -74,13 +85,13 @@ body:
   - type: input
     id: apt
     attributes:
-      label: Awakened PoE Trade version and how it's installed
-      placeholder: "3.29.108, AppImage via Gear Lever"
+      label: Awakened PoE Trade / Exiled Exchange 2 version and how it's installed
+      placeholder: "APT 3.29.108, AppImage via Gear Lever — or EE2 0.16.3, AppImage in ~/Applications"
 
   - type: input
     id: game
     attributes:
-      label: Path of Exile setup
+      label: Path of Exile / Path of Exile 2 setup
       description: Display mode, Proton version, monitor layout (the doctor shows the monitor too)
       placeholder: "Windowed Fullscreen, Proton Experimental, 2560x1440 monitor at 0,0, scale 1"
 
