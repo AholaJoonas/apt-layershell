@@ -128,8 +128,9 @@ EE2 is APT's fork for Path of Exile 2. Read from the bundled `app.asar` of `Exil
 - Differences, all host side: binary `exiled-exchange-2` (process `exiled-exchange`), default `windowTitle`
   `Path of Exile 2`, Steam app 2694490, config in `~/.config/exiled-exchange-2/apt-data/`.
 - Verified (2026-12-11, niri): started by `apt-layer-launch`, EE2 attaches to the `Path of Exile 2` window
-  (`overlay-attached`) and its "running in the background" notification shows in the overlay. Price checks,
-  track-area and the overlay key are not yet verified in game the way APT was above.
+  (`overlay-attached`) and its "running in the background" notification shows in the overlay.
+- Verified in game (2026-12-14, niri, Path of Exile 2): price checks, track-area (mouse-away close) and the
+  overlay key work as with APT above.
 
 ## Open
 
